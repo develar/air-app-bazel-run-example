@@ -1,0 +1,27 @@
+# Bazel Run: an example user app that runs the DevMainKt run configurations of the IntelliJ monorepo through Bazel.
+# EXAMPLE ONLY. This file is a test fixture of the Air app host, not a product.
+format: 1
+id: run-configs
+name: Bazel Run
+description: "The DevMainKt run configurations with their Bazel targets. Run starts ./bazel.cmd run <target>, and the view shows the status live."
+icon: icons/run-configs.svg
+server:
+  command: bun
+  args: [run-configs/run-configs.ts, serve]
+projects:
+  require: [git]
+views:
+  main:
+    tool: show
+    renderer: swing
+    place: toolWindow
+    toolWindow: { anchor: bottom, title: Bazel Run, titleActions: [refresh] }
+actions:
+  - id: refresh
+    text: Refresh Bazel Run Configurations
+    icon: AllIcons.Actions.Refresh
+    run: { tool: refresh }
+  - id: open
+    text: Show Bazel Run Configurations
+    groups: [RunMenu]
+    run: { view: main }
