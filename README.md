@@ -18,6 +18,15 @@ shows the status of each run live. The IDE shows the view in the bottom tool win
   limits the view to one group.
 - Tests that drive the tool table through a host simulator.
 
+## How it works
+
+![The IDE process with the Swing tool window and the air-ide native library, the app process, and the six steps of one click on Run](docs/how-it-works.svg)
+
+The IDE process holds two parts. The Kotlin tool window draws the A2UI view with IDE Swing components. The native Rust
+library `air-ide` starts the app process and drives the tool view. The two parts talk over a held channel. The library
+calls the tools of the app over MCP JSON-RPC on stdin and stdout. The app answers with A2UI messages. A click on Run
+spends no agent turn, and no data goes to the model provider.
+
 ## Layout
 
 | Path | Content |
