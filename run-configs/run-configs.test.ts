@@ -337,11 +337,49 @@ describe("a run", () => {
   });
 });
 
+describe("the header", () => {
+  const HEADER = {view: "main.header", instance: "main.header:1", tool: "groups"};
+
+  test("the header lists the groups, and a choice limits the view to that group and refreshes it", async () => {
+    const view = host();
+    await view.open();
+    const header = HostSimulator.toolView(runConfigsApp(ctx).tools, HEADER);
+    expect(resultText(await header.open())).toBe("The view shows each group.");
+    expect(header.dataModel().groups.map((it: {value: string}) => it.value)).toEqual(["*", "GoLand", "Idea", "JetBrains Client", "Community"]);
+    expect(header.dataModel().view).toEqual({group: ["*"]});
+
+    header.edit("/view/group", ["GoLand"]);
+    expect(resultText(await header.call("groups"))).toBe("The view shows the group GoLand.");
+    expect(ctx.group).toBe("GoLand");
+    await settle();
+    expect(view.events).toContainEqual({event: "refresh", payload: null});
+    expect(view.dataModel().sections.map((it: {title: string}) => it.title)).toEqual(["GoLand (1)"]);
+
+    header.edit("/view/group", ["*"]);
+    await header.call("groups");
+    await view.call("show");
+    expect(view.dataModel().sections.map((it: {title: string}) => it.title)).toEqual(["GoLand (1)", "Idea (2)", "JetBrains Client (1)", "Community (1)"]);
+  });
+
+  test("a new server takes the group back from the header", async () => {
+    const header = HostSimulator.toolView(runConfigsApp(ctx).tools, HEADER);
+    await header.open();
+    header.edit("/view/group", ["Idea"]);
+    const next = makeContext(dir, runtime);
+    expect(next.group).toBe("*");
+    const result = await runConfigsApp(next).tools.find((it) => it.name === "groups")!.handler({}, {
+      origin: "agent", viewId: "main.header:1", revision: 1, status: null, surface: null, tail: [], dataModel: header.dataModel(),
+    });
+    expect(resultText(result)).toBe("The view shows the group Idea.");
+    expect(next.group).toBe("Idea");
+  });
+});
+
 describe("the app", () => {
   test("the app answers x-air-app in initialize", () => {
     const app = runConfigsApp(ctx);
     expect(app.views).toBe(ctx.views);
-    expect(app.tools.map((it) => it.name)).toEqual(["show", "run", "stop", "refresh", "facts"]);
+    expect(app.tools.map((it) => it.name)).toEqual(["show", "run", "stop", "groups", "refresh", "facts"]);
     expect(app.tools.find((it) => it.name === "stop")!.destructiveHint).toBe(true);
     expect(new AppViews()).toBeInstanceOf(AppViews);
   });

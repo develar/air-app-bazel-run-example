@@ -13,6 +13,9 @@ shows the status of each run live. The IDE shows the view in the bottom tool win
 - `renderer: swing`: the IDE draws the A2UI answer of the tool with the Compose Swing renderer. Remove the line to get
   the HTML renderer, the default.
 - A tool view that answers A2UI patches, keeps the filter of the user, and refreshes itself while a run lives.
+- A filter that applies as the user types. Each keystroke calls `show`, and the IDE coalesces the waiting calls.
+- `toolWindow.header`: the tool `groups` draws a drop-down list of the groups in the title of the tool window. A choice
+  limits the view to one group.
 - Tests that drive the tool table through a host simulator.
 
 ## Layout
@@ -26,7 +29,8 @@ shows the status of each run live. The IDE shows the view in the bottom tool win
 
 ## Requirements
 
-- An Air build that reads user apps from `~/.air/apps`.
+- An Air build that reads user apps from `~/.air/apps`. The header and the live filter need a build from 2026-12-09
+  or later. An older build refuses the `header` key.
 - [Bun](https://bun.sh) on the `PATH`.
 - The helper scripts of the `genui-apps` skill (`a2ui.ts`, `app-server.ts`, `host-simulator.ts`) in
   `~/.air/apps/genui-apps/scripts/`. This repository does not include them.

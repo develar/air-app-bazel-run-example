@@ -15,7 +15,7 @@ views:
     tool: show
     renderer: swing
     place: toolWindow
-    toolWindow: { anchor: bottom, title: Bazel Run, titleActions: [refresh] }
+    toolWindow: { anchor: bottom, title: Bazel Run, titleActions: [refresh], header: { tool: groups } }
 actions:
   - id: refresh
     text: Refresh Bazel Run Configurations

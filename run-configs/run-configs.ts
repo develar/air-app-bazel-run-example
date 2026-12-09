@@ -29,6 +29,7 @@ import {
   button,
   callout,
   card,
+  choicePicker,
   codeBlock,
   column,
   type Component,
@@ -66,6 +67,10 @@ import {
 export const APP = "run-configs";
 export const TITLE = "Bazel Run";
 export const SURFACE_ID = APP;
+/** The surface of the header in the title of the tool window. */
+export const HEADER_SURFACE_ID = `${APP}-header`;
+/** The value of the group choice that shows each group. */
+export const ALL_GROUPS = "*";
 /** The data model paths that the view owns: the filter. */
 export const VIEW_STATE = ["/view"] as const;
 /** The table of the ultimate half. A project without it has no run configurations. */
@@ -249,6 +254,8 @@ export interface Context {
   bases: BaseCache;
   views: AppViews;
   watcher: Watcher;
+  /** The group that the header shows, or [ALL_GROUPS]. The header holds the choice, and the view follows it. */
+  group: string;
   /** The store writes go one after another, so an exit handler and a call do not lose a write. */
   queue: Promise<unknown>;
 }
@@ -361,6 +368,8 @@ export interface RenderInput {
   banner: Banner | null;
   /** The target of the active row and the last lines of its Bazel log, or null. */
   active: {target: string; lines: string[]} | null;
+  /** The group that the header shows. Absent or [ALL_GROUPS] shows each group. */
+  group?: string;
 }
 
 /** The component tree. It is the same for any data: each optional part is a template over a list of zero or one item. */
@@ -377,7 +386,9 @@ export function components(): Component[] {
     textField("filter", {
       label: "Filter",
       value: binding("/view/filter"),
-      placeholder: "Name or target. Push Enter to apply.",
+      placeholder: "Name or target",
+      // Each keystroke calls show, so the list filters as the user types. The driver coalesces the waiting calls.
+      onChange: appTool("show", {}),
       onSubmit: appTool("show", {}),
     }),
     column("sections", template("section", "/sections"), {gap: "md"}),
@@ -426,6 +437,7 @@ export function matches(entry: Pick<LaunchEntry, "name" | "target">, filter: str
 /** The data model of the view. Pure: the same input gives the same model. */
 export function dataModel(input: RenderInput): Record<string, unknown> {
   const {entries, runs, recent, filter, banner, active} = input;
+  const group = input.group ?? ALL_GROUPS;
   const names = new Map((entries ?? []).map((it) => [it.target, it.name]));
   const byTarget = new Map<string, RunView>();
   for (const run of runs) if (!byTarget.has(run.target)) byTarget.set(run.target, run);
@@ -454,13 +466,14 @@ export function dataModel(input: RenderInput): Record<string, unknown> {
   const groups = new Map<string, LaunchEntry[]>();
   for (const entry of entries ?? []) {
     if (!matches(entry, filter)) continue;
-    const group = groupOf(entry);
-    groups.set(group, [...(groups.get(group) ?? []), entry]);
+    const entryGroup = groupOf(entry);
+    if (group !== ALL_GROUPS && entryGroup !== group) continue;
+    groups.set(entryGroup, [...(groups.get(entryGroup) ?? []), entry]);
   }
   const order = [...groups.keys()].sort((a, b) => (a === "Community" ? 1 : b === "Community" ? -1 : a.localeCompare(b)));
-  for (const group of order) {
-    const rows = groups.get(group)!;
-    sections.push({title: `${group} (${rows.length})`, rows: rows.map((it) => rowOf(it.target, false))});
+  for (const name of order) {
+    const rows = groups.get(name)!;
+    sections.push({title: `${name} (${rows.length})`, rows: rows.map((it) => rowOf(it.target, false))});
   }
 
   const building = liveRuns.filter((it) => it.status === "building").length;
@@ -486,6 +499,42 @@ export function dataModel(input: RenderInput): Record<string, unknown> {
 /** The surface of the view. Pure: the same input gives the same surface. */
 export function render(input: RenderInput): SurfaceState {
   return {components: components(), dataModel: dataModel(input)};
+}
+
+/** The component tree of the header: one drop-down list of the groups. */
+export function headerComponents(): Component[] {
+  return [
+    row("root", ["groupPicker"], {gap: "none", align: "center"}),
+    choicePicker("groupPicker", binding("/groups"), binding("/view/group"), {
+      displayStyle: "dropdown",
+      placeholder: "All groups",
+      onChange: appTool("groups", {}),
+    }),
+  ];
+}
+
+/** The groups of the entries, sorted as the view sorts its sections. */
+export function groupNames(entries: LaunchEntry[] | null): string[] {
+  const names = [...new Set((entries ?? []).map(groupOf))];
+  return names.sort((a, b) => (a === "Community" ? 1 : b === "Community" ? -1 : a.localeCompare(b)));
+}
+
+/** The surface of the header. Pure: the same input gives the same surface. */
+export function renderHeader(entries: LaunchEntry[] | null, group: string): SurfaceState {
+  return {
+    components: headerComponents(),
+    dataModel: {
+      groups: [{label: "All groups", value: ALL_GROUPS}, ...groupNames(entries).map((it) => ({label: it, value: it}))],
+      view: {group: [group]},
+    },
+  };
+}
+
+/** The group choice that the header holds, or null when it holds none. */
+function headerGroupOf(meta: CallMeta): string | null {
+  const view = meta.dataModel.view;
+  const value = view !== null && typeof view === "object" ? (view as Record<string, unknown>).group : undefined;
+  return Array.isArray(value) && typeof value[0] === "string" && value[0] !== "" ? value[0] : null;
 }
 
 /** The full document of the view. */
@@ -514,7 +563,7 @@ export async function readInput(ctx: Context, filter: string, banner: Banner | n
     const textValue = await ctx.runtime.readFrom(join(ctx.projectDir, head.logPath), 0);
     active = {target: head.target, lines: logTail(textValue ?? "")};
   }
-  return {entries, runs: views, recent, filter, banner, active};
+  return {entries, runs: views, recent, filter, banner, active, group: ctx.group};
 }
 
 /** The sentence for the agent: the banner, or the counts. */
@@ -609,6 +658,25 @@ export function runConfigsTools(ctx: Context): AppTool[] {
         ctx.watcher.ensure();
         const name = (await ctx.runtime.entries())?.find((it) => it.target === target)?.name ?? target;
         return present(ctx, meta, {variant: "info", title: `Stopping ${name}`, text: "The app sent SIGTERM to the process group of the run."});
+      },
+    },
+    {
+      name: "groups",
+      description: "Shows the group choice of the header of the tool window. A choice limits the list of the view to one group.",
+      inputSchema: argsSchema(),
+      readOnlyHint: true,
+      destructiveHint: false,
+      ui: A2UI_RESOURCE_URI,
+      handler: async (_args, meta) => {
+        // The header holds the choice, so it also gives the choice back after a restart of the server.
+        const chosen = headerGroupOf(meta);
+        if (chosen !== null && chosen !== ctx.group) {
+          ctx.group = chosen;
+          await ctx.views.notifyView(undefined, "refresh");
+        }
+        const entries = await ctx.runtime.entries();
+        const text = ctx.group === ALL_GROUPS ? "The view shows each group." : `The view shows the group ${ctx.group}.`;
+        return answerView(text, meta, renderHeader(entries, ctx.group), {surfaceId: HEADER_SURFACE_ID, viewState: VIEW_STATE, cache: ctx.bases});
       },
     },
     {
@@ -768,6 +836,7 @@ export function makeContext(projectDir: string, runtime: Runtime): Context {
     bases: new BaseCache(),
     views: new AppViews(),
     watcher: new Watcher(() => ctx),
+    group: ALL_GROUPS,
     queue: Promise.resolve(),
   };
   return ctx;
